@@ -1,0 +1,453 @@
+---
+title: "Homework 2"
+author: "Xiaohan Ye"
+format: pdf
+editor: visual
+execute:
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(tidyverse)
+library(knitr)
+library(ggplot2)
+```
+
+# Problem 1
+We need to implement a 1-dimensional random walk with special rules:
+- Start at 0
+- Move +1 or -1 with 50/50 probability
+- If +1 is chosen, 5% of the time move +10 instead
+- If -1 is chosen, 20% of the time move -3 instead
+
+## Part A
+### Version 1: Using a Loop
+```{r}
+random_walk1 <- function(n) {
+  position <- 0
+  
+  for (i in 1:n) {
+    # Choose direction: +1 or -1
+    direction <- sample(c(1, -1), 1)
+    
+    if (direction == 1) {
+      # 5% chance of +10, otherwise +1
+      move <- ifelse(runif(1) < 0.05, 10, 1)
+    } else {
+      # 20% chance of -3, otherwise -1
+      move <- ifelse(runif(1) < 0.20, -3, -1)
+    }
+    
+    position <- position + move
+  }
+  
+  return(position)
+}
+```
+
+### Version 2: Using Built-in R Vectorized Functions (No Loops)
+```{r}
+random_walk2 <- function(n) {
+  # Generate all random directions at once
+  directions <- sample(c(1, -1), n, replace = TRUE)
+  
+  # Generate all random probabilities at once
+  probs <- runif(n)
+  
+  # Vectorized calculation of moves
+  moves <- ifelse(directions == 1,
+                  ifelse(probs < 0.05, 10, 1),
+                  ifelse(probs < 0.20, -3, -1))
+  
+  # Return final position
+  sum(moves)
+}
+```
+
+### Version 3: Using apply Functions
+```{r}
+random_walk3 <- function(n) {
+  # Single step function
+  single_step <- function(x) {
+    direction <- sample(c(1, -1), 1)
+    if (direction == 1) {
+      ifelse(runif(1) < 0.05, 10, 1)
+    } else {
+      ifelse(runif(1) < 0.20, -3, -1)
+    }
+  }
+  
+  # Apply n times and sum
+  sum(sapply(1:n, single_step))
+}
+```
+
+### Demonstrating All Versions Work
+```{r}
+# Testing
+random_walk1(10)
+random_walk2(10)
+random_walk3(10)
+random_walk1(1000)
+random_walk2(1000)
+random_walk3(1000)
+```
+
+## Part B
+```{r}
+test_seeds <- c(123, 456)
+
+for (seed in test_seeds) {
+  cat("\n--- Testing with seed", seed, "---\n")
+  
+  # Test n = 10
+  set.seed(seed)
+  r1_10 <- random_walk1(10)
+  set.seed(seed)
+  r2_10 <- random_walk2(10)
+  set.seed(seed)
+  r3_10 <- random_walk3(10)
+  
+  cat("n=10: Version 1:", r1_10, "| Version 2:", r2_10, "| Version 3:", r3_10, "\n")
+  cat("All equal?", all(r1_10 == r2_10, r2_10 == r3_10), "\n")
+  
+  # Test n = 100
+  set.seed(seed)
+  r1_100 <- random_walk1(100)
+  set.seed(seed)
+  r2_100 <- random_walk2(100)
+  set.seed(seed)
+  r3_100 <- random_walk3(100)
+  
+  cat("n=100: Version 1:", r1_100, "| Version 2:", r2_100, "| Version 3:", r3_100, "\n")
+  cat("All equal?", all(r1_100 == r2_100, r2_100 == r3_100), "\n")
+}
+```
+
+## Part C: Performance Comparison with Microbenchmark
+```{r}
+library(microbenchmark)
+
+# Small input (1,000 steps)
+mb_small <- microbenchmark(
+  loop = random_walk1(1000),
+  vectorized = random_walk2(1000),
+  apply = random_walk3(1000),
+  times = 100
+)
+
+print(mb_small)
+
+# Large input (100,000 steps)
+mb_large <- microbenchmark(
+  loop = random_walk1(100000),
+  vectorized = random_walk2(100000),
+  apply = random_walk3(100000),
+  times = 10
+)
+
+print(mb_large)
+
+# Visualize performance differences
+autoplot(mb_small) + 
+  ggtitle("Performance Comparison: 1,000 Steps") +
+  theme_minimal()
+
+autoplot(mb_large) + 
+  ggtitle("Performance Comparison: 100,000 Steps") +
+  theme_minimal()
+```
+The result shows that the vectorized approach from Version 2 is significantly faster than both the loop and apply versions, especially for large inputs. This is because R is optimized for vectorized operations, which avoid the overhead of repeated function calls. The apply version is slowest due to the overhead of function calls for each step.
+
+## Part D
+```{r}
+# Monte Carlo simulation for different step counts
+simulate_probability <- function(n_steps, n_simulations = 10000) {
+  # Use vectorized version for speed
+  results <- replicate(n_simulations, random_walk2(n_steps))
+  prob_at_zero <- mean(results == 0)
+  
+  return(list(
+    n_steps = n_steps,
+    prob = prob_at_zero,
+    se = sqrt(prob_at_zero * (1 - prob_at_zero) / n_simulations)
+  ))
+}
+
+# Test for n = 10, 100, 1000
+step_counts <- c(10, 100, 1000)
+results <- lapply(step_counts, simulate_probability)
+
+# Create results table
+prob_df <- data.frame(
+  Steps = sapply(results, `[[`, "n_steps"),
+  Probability = sapply(results, `[[`, "prob"),
+  SE = sapply(results, `[[`, "se"),
+  CI_Lower = sapply(results, function(x) x$prob - 1.96 * x$se),
+  CI_Upper = sapply(results, function(x) x$prob + 1.96 * x$se)
+)
+
+kable(prob_df, digits = 4, 
+      caption = "Probability of Random Walk Ending at 0")
+
+# Visualize distribution for n=100
+set.seed(123)
+dist_100 <- replicate(10000, random_walk2(100))
+ggplot(data.frame(position = dist_100), aes(x = position)) +
+  geom_histogram(bins = 50, fill = "steelblue", alpha = 0.7) +
+  geom_vline(xintercept = 0, color = "red", linetype = "dashed", size = 1) +
+  labs(title = "Distribution of Final Positions (n=100)",
+       x = "Final Position", y = "Frequency") +
+  theme_minimal()
+```
+The probability of returning to 0 decreases as the number of steps increases. This is because the random walk has a positive drift due to the asymmetric special moves (+10 vs -3), making it increasingly unlikely to return to the origin with more steps.
+
+# Problem 2
+Estimate the average number of cars passing an intersection per day with:
+- Midnight to 7 AM: Poisson(λ=1)
+- 9 AM to 4 PM: Poisson(λ=8)
+- 6 PM to 11 PM: Poisson(λ=12)
+- Rush hours (8 AM and 5 PM): Normal(μ=60, σ²=12)
+
+```{r}
+set.seed(123)
+
+# Number of simulations
+n_sim <- 100000
+
+# Midnight to 7 AM (7 hours): Poisson(1) per hour
+cars_night <- rowSums(replicate(7, rpois(n_sim, 1)))
+
+# 8 AM rush hour (1 hour): Normal(60, sqrt(12))
+cars_8am <- rnorm(n_sim, 60, sqrt(12))
+
+# 9 AM to 4 PM (7 hours): Poisson(8) per hour
+cars_day <- rowSums(replicate(7, rpois(n_sim, 8)))
+
+# 5 PM rush hour (1 hour): Normal(60, sqrt(12))
+cars_5pm <- rnorm(n_sim, 60, sqrt(12))
+
+# 6 PM to 11 PM (5 hours): Poisson(12) per hour
+cars_evening <- rowSums(replicate(5, rpois(n_sim, 12)))
+
+# Total cars per day
+total_cars <- cars_night + cars_8am + cars_day + cars_5pm + cars_evening
+
+# Calculate mean
+mean_cars <- mean(total_cars)
+sd_cars <- sd(total_cars)
+se_cars <- sd_cars / sqrt(n_sim)
+
+cat("Average number of cars per day:", round(mean_cars, 2), "\n")
+cat("Standard deviation:", round(sd_cars, 2), "\n")
+cat("95% Confidence Interval: [", 
+    round(mean_cars - 1.96*se_cars, 2), ",", 
+    round(mean_cars + 1.96*se_cars, 2), "]\n")
+
+ggplot(data.frame(cars = total_cars[1:10000]), aes(x = cars)) +
+  geom_histogram(bins = 50, fill = "lightblue", alpha = 0.7) +
+  geom_vline(xintercept = mean_cars, color = "red", 
+             linetype = "dashed", size = 1) +
+  labs(title = "Distribution of Daily Car Count",
+       subtitle = paste("Mean =", round(mean_cars, 2)),
+       x = "Number of Cars per Day", y = "Frequency") +
+  theme_minimal()
+
+# Theoretical calculation for verification
+theoretical_mean <- 7*1 + 60 + 7*8 + 60 + 5*12  # Sum of all expected values
+cat("\nTheoretical mean:", theoretical_mean, "\n")
+cat("Simulation vs Theoretical difference:", 
+    round(abs(mean_cars - theoretical_mean), 4), "\n")
+```
+The Monte Carlo simulation converges to the theoretical mean of 243 cars per day. This is calculated as the sum of expected values for each time period, accounting for the number of hours in each period.
+
+# Problem 3
+```{r}
+youtube <- read.csv('https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/2021/2021-03-02/youtube.csv')
+
+cat("Initial data dimensions:", dim(youtube)[1], "rows,", dim(youtube)[2], "columns\n\n")
+```
+
+## Part A
+```{r}
+# Remove identifying columns
+youtube_clean <- youtube |>
+  select(-brand, -superbowl_ads_dot_com_url, -youtube_url, 
+         -published_at, -id, -kind, -etag, -title, 
+         -description, -thumbnail, -channel_title, -category_id)
+
+# Dimensions after cleaning
+cat("Dimensions after removing identifying columns:", 
+    dim(youtube_clean)[1], "rows,", dim(youtube_clean)[2], "columns\n")
+cat("Columns removed:", ncol(youtube) - ncol(youtube_clean), "\n")
+cat("\nRemaining columns:\n")
+print(names(youtube_clean))
+```
+
+## Part B
+```{r, fig.height=10, fig.width=12}
+# Analyze outcome variables
+outcome_vars <- c("view_count", "like_count", "dislike_count", 
+                  "favorite_count", "comment_count")
+
+# Create distribution plots
+par(mfrow = c(3, 2))
+
+for (var in outcome_vars) {
+  # Original distribution
+  hist(youtube_clean[[var]], 
+       main = paste(var, "- Original"), 
+       xlab = var, col = "lightblue", breaks = 30)
+  
+  # Log-transformed distribution (adding 1 to handle zeros)
+  hist(log1p(youtube_clean[[var]]), 
+       main = paste(var, "- Log-transformed"), 
+       xlab = paste("log(", var, "+ 1)"), col = "lightgreen", breaks = 30)
+}
+
+par(mfrow = c(1, 1))
+
+library(moments)
+# Tests for normality
+normality_results <- data.frame(
+  Variable = outcome_vars,
+  Original_Skewness = sapply(outcome_vars, function(x) 
+    round(moments::skewness(youtube_clean[[x]], na.rm = TRUE), 2)),
+  Log_Skewness = sapply(outcome_vars, function(x) 
+    round(moments::skewness(log1p(youtube_clean[[x]]), na.rm = TRUE), 2)),
+  Recommendation = c(
+    "ii) Use log transformation",
+    "ii) Use log transformation", 
+    "ii) Use log transformation",
+    "iii) Not appropriate (mostly zeros)",
+    "ii) Use log transformation"
+  )
+)
+
+kable(normality_results, caption = "Distribution Analysis of Outcome Variables")
+```
+
+- View counts: Highly right-skewed, requires log transformation
+- Like counts: Highly right-skewed, requires log transformation  
+- Dislike counts: Highly right-skewed, requires log transformation
+- Favorite counts: Not suitable as outcome (mostly zeros in the data)
+- Comment counts: Highly right-skewed, requires log transformation
+
+## Part C
+```{r}
+youtube_reg <- youtube_clean |>
+  mutate(log_view_count = log1p(view_count),
+         log_like_count = log1p(like_count),
+         log_dislike_count = log1p(dislike_count),
+         log_comment_count = log1p(comment_count)) |>
+  filter(complete.cases(across(everything())))
+
+# Fit models for each appropriate outcome and convert logical variables to factors
+youtube_reg[c("funny", "show_product_quickly", "patriotic", 
+              "celebrity", "danger", "animals", "use_sex")] <- 
+  lapply(youtube_reg[c("funny", "show_product_quickly", "patriotic", 
+                       "celebrity", "danger", "animals", "use_sex")], 
+         as.factor)
+
+# Model 1: View counts
+model_views <- lm(log_view_count ~ year + funny + show_product_quickly + 
+                   patriotic + celebrity + danger + animals + use_sex, 
+                 data = youtube_reg)
+
+# Model 2: Like counts  
+model_likes <- lm(log_like_count ~ year + funny + show_product_quickly + 
+                   patriotic + celebrity + danger + animals + use_sex, 
+                 data = youtube_reg)
+
+# Model 3: Dislike counts
+model_dislikes <- lm(log_dislike_count ~ year + funny + show_product_quickly + 
+                      patriotic + celebrity + danger + animals + use_sex, 
+                     data = youtube_reg)
+
+# Model 4: Comment counts
+model_comments <- lm(log_comment_count ~ year + funny + show_product_quickly + 
+                      patriotic + celebrity + danger + animals + use_sex, 
+                     data = youtube_reg)
+
+# Summary of results
+cat("=== VIEW COUNT MODEL ===\n")
+summary(model_views)
+
+cat("\n=== LIKE COUNT MODEL ===\n")
+summary(model_likes)
+
+cat("\n=== DISLIKE COUNT MODEL ===\n")
+summary(model_dislikes)
+
+cat("\n=== COMMENT COUNT MODEL ===\n")
+summary(model_comments)
+```
+
+```{r}
+extract_sig_coefs <- function(model, model_name) {
+  coef_summary <- summary(model)$coefficients
+  sig_coefs <- coef_summary[coef_summary[,4] < 0.05, , drop = FALSE]
+  
+  if(nrow(sig_coefs) > 0) {
+    data.frame(
+      Model = model_name,
+      Predictor = rownames(sig_coefs),
+      Estimate = round(sig_coefs[,1], 3),
+      P_value = format(sig_coefs[,4], scientific = TRUE, digits = 2)
+    )
+  }
+}
+
+sig_results <- rbind(
+  extract_sig_coefs(model_views, "Log(View Count)"),
+  extract_sig_coefs(model_likes, "Log(Like Count)"),
+  extract_sig_coefs(model_dislikes, "Log(Dislike Count)"),
+  extract_sig_coefs(model_comments, "Log(Comment Count)")
+)
+
+kable(sig_results, caption = "Statistically Significant Predictors (p < 0.05)")
+```
+
+Significant predictors:
+Time trend: year is a positive, significant predictor of likes (β = 0.075, p = 0.020), dislikes (β = 0.093, p < 0.001), and comments (β = 0.053, p = 0.043), indicating engagement rises over time.
+
+Patriotic content: patriotic = TRUE is positively associated with comments (β = 0.935, p = 0.024).
+
+## Part D
+```{r}
+# Prepare design matrix
+X <- model.matrix(~ year + funny + show_product_quickly + patriotic + 
+                   celebrity + danger + animals + use_sex, 
+                 data = youtube_reg)
+
+# Outcome vector
+y <- youtube_reg$log_view_count
+
+# Calculate β̂ manually using matrix algebra
+beta_hat <- solve(t(X) %*% X) %*% t(X) %*% y
+
+# Compare with lm() results
+comparison <- data.frame(
+  Predictor = rownames(beta_hat),
+  Manual_Beta = round(beta_hat[,1], 6),
+  lm_Beta = round(coef(model_views), 6),
+  Difference = round(beta_hat[,1] - coef(model_views), 10)
+)
+
+kable(comparison, caption = "Comparison of Manual β̂ vs lm() Results")
+
+cat("\nConfirmation: Manual calculation matches lm() results:", 
+    all(abs(comparison$Difference) < 1e-10))
+```
+
+The manual calculation using the formula β̂ = (X'X)^(-1)X'y has the exact same results as the `lm()` function.
+
+```{r, fig.height=8, fig.width=10}
+# Diagnostic plots for the view count model
+par(mfrow = c(2, 2))
+plot(model_views)
+par(mfrow = c(1, 1))
+```
+
+The diagnostic plots show reasonably good model fit with approximately normal residuals and no severe violations of linear regression assumptions after log transformation.
